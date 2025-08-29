@@ -18,8 +18,19 @@
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
     
-    <!-- Dynamic Form Generator -->
-    <script src="../assets/js/dynamic-form-generator.js"></script>
+    <!-- Utility Scripts -->
+    <script src="../assets/js/base-manager.js"></script>
+    <script src="../assets/js/api-service.js"></script>
+    <script src="../assets/js/display-utils.js"></script>
+    <script src="../assets/js/validation-utils.js"></script>
+    
+    <!-- Modular JavaScript Components -->
+    <script src="../assets/js/data-manager.js"></script>
+    <script src="../assets/js/array-manager.js"></script>
+    <script src="../assets/js/dynamic-workflow.js"></script>
+    
+    <!-- Prompt Evaluation App - External Functions -->
+    <script src="../assets/js/prompt-evaluation.js"></script>
 </head>
 <body>
     <!-- Navigation -->
@@ -68,69 +79,98 @@
                             </small>
                         </div>
                     </div>
+                    
+                    <!-- Debug info (remove this in production) -->
+                    <div class="mt-2 text-center" x-show="currentSchema" style="font-size: 0.8em; color: #666;">
+                        Debug: Schema=<span x-text="currentSchema || 'None'"></span>, 
+                        FormData=<span x-text="formDataExists ? 'Yes' : 'No'"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Schema Selection Section -->
+            <div class="schema-selection mb-5" x-show="!workflowQueryParam && !currentSchema && !isRunning && !hasResults">
+                <div class="section-header mb-4 text-start">
+                    <h3>Workflow Selection</h3>
+                    <p class="text-muted mb-0">Choose a workflow schema to evaluate</p>
+                </div>
+                
+                <div class="row row-cols-1 row-cols-md-2 g-4" id="schema-selector">
+                    <!-- Loading state -->
+                    <template x-if="!availableWorkflows.length && !schemasLoaded">
+                        <div class="text-center py-4">
+                            <div class="custom-spinner mb-3"></div>
+                            <p class="text-muted">Loading workflows...</p>
+                        </div>
+                    </template>
+                    
+                    <!-- No workflows found -->
+                    <template x-if="availableWorkflows.length === 0 && schemasLoaded">
+                        <div class="text-center py-5 text-muted">No workflows found.</div>
+                    </template>
+                    
+                    <!-- Schema tiles -->
+                    <template x-for="workflow in availableWorkflows" :key="workflow.name">
+                        <div class="col">
+                            <div class="card card-hover h-100 schema-tile position-relative evaluation-card" 
+                                 :id="workflow.name + '-schema'"
+                                 :class="{'active': currentSchema === workflow.name}"
+                                 x-on:click="selectSchema(workflow.name)" 
+                                 style="cursor: pointer;">
+                                <div class="card-body text-center p-4">
+                                    <div class="display-4 mb-3">⚙️</div>
+                                    <h5 class="card-title fw-semibold" x-text="workflow.title"></h5>
+                                    <p class="card-text text-muted small" x-text="workflow.description"></p>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
                 </div>
             </div>
 
             <!-- Input Parameters Section -->
-            <div class="input-section mb-5" x-show="!isRunning && !hasResults">
+            <div class="input-section mb-5" x-show="(workflowQueryParam || currentSchema) && !isRunning && !hasResults">
                 <div class="section-header mb-4 text-start">
                     <h3>Input Parameters</h3>
                     <p class="text-muted mb-0">Dynamic forms generated from your workflow schema</p>
                 </div>
                 
-                <!-- Loading State -->
-                <div x-show="loadingSchema" class="text-center py-5">
-                    <div class="custom-spinner mb-3"></div>
-                    <h5 class="text-muted">Loading Schema...</h5>
-                    <p class="text-muted mb-0">Generating forms from your backend workflow schema</p>
-                </div>
-                
-                <!-- Schema Error State -->
-                <div x-show="schemaError && !loadingSchema" class="alert alert-warning" role="alert">
-                    <div class="d-flex align-items-center mb-3">
-                        <i class="bi bi-exclamation-triangle me-2"></i>
-                        <h6 class="mb-0">Unable to Load Dynamic Schema</h6>
-                    </div>
-                    <p class="mb-3" x-text="schemaError"></p>
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-outline-warning btn-sm" @click="loadSampleSchema()">
-                            <i class="bi bi-file-code me-1"></i>
-                            Use Sample Schema
-                        </button>
-                        <button class="btn btn-outline-primary btn-sm" @click="loadDynamicSchema(workflow?.id)">
-                            <i class="bi bi-arrow-clockwise me-1"></i>
-                            Retry Loading
-                        </button>
-                    </div>
-                </div>
-                
                 <!-- Dynamic Forms Container -->
-                <div x-show="schemaLoaded && !loadingSchema" class="dynamic-forms-container">
-                    <div id="dynamicFormsContainer">
+                <div class="dynamic-forms-container">
+                    <div id="dynamicFormsContainer" x-html="dynamicFormHtml">
                         <!-- Dynamic forms will be rendered here automatically -->
                     </div>
                     
+                    
                     <!-- Run Evaluation Button -->
-                    <div class="text-center mt-4">
+                    <div class="text-center mt-4" x-show="currentSchema">
                         <button 
-                            class="btn btn-primary btn-lg px-5" 
+                            class="btn btn-primary btn-lg px-5 me-3" 
                             @click="runEvaluationWithDynamicData()"
+                            :disabled="!currentSchema || !formDataExists"
                         >
                             <i class="bi bi-play-fill me-2"></i>
                             Run Evaluation
                         </button>
+                        <button 
+                            class="btn btn-outline-success btn-lg px-4" 
+                            @click="downloadFormDataJson()"
+                            :disabled="!currentSchema || !formDataExists"
+                            title="Download form data as JSON file"
+                        >
+                            <i class="bi bi-download me-2"></i>
+                            Download JSON
+                        </button>
+                        <button 
+                            class="btn btn-outline-info btn-lg px-4" 
+                            @click="logFormDataToConsole()"
+                            :disabled="!currentSchema || !formDataExists"
+                            title="Log form data to browser console"
+                        >
+                            <i class="bi bi-terminal me-2"></i>
+                            Log JSON to Console
+                        </button>
                     </div>
-                </div>
-                
-                <!-- No Schema State -->
-                <div x-show="!schemaLoaded && !loadingSchema && !schemaError" class="text-center py-5">
-                    <i class="bi bi-file-earmark-code text-muted" style="font-size: 3rem;"></i>
-                    <h5 class="text-muted mt-3">No Schema Loaded</h5>
-                    <p class="text-muted mb-4">Dynamic forms will appear here once the schema is loaded</p>
-                    <button class="btn btn-primary" @click="loadDynamicSchema(workflow?.id)">
-                        <i class="bi bi-cloud-download me-2"></i>
-                        Load Schema
-                    </button>
                 </div>
             </div>
 
@@ -262,8 +302,6 @@
     <!-- Bootstrap JS -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     
-    <!-- Custom JavaScript -->
-    <script src="../assets/js/prompt-evaluation.js"></script>
     
     <!-- Set current year in footer -->
     <script>
